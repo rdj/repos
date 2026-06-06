@@ -29,6 +29,7 @@ let procsOfInterest = [
     "Slack",
     "Things",
     "Xcode",
+    "Weather",
 ];
 
 let MENU_BAR_HEIGHT = 33
@@ -60,9 +61,10 @@ var configurationForWidth:[CGFloat:[String:CGRect]] = [
         return [
             "standard"    : centered( dw, dh, 1600, 1200 ),
             "Things"      : centered( dw, dh,  768,  512 ),
+            "Messages"    : centered( dw, dh, 1024,  768 ),
             "Slack"       : CGRect( x:0,        y:MENU_BAR_HEIGHT, width:834,  height:maxheight( dh ) ),
-            "Messages"    : CGRect( x:996,      y:440,             width:768,  height:512 ),
             "kitty"       : CGRect( x:694,      y:MENU_BAR_HEIGHT, width:1202, height:1341 ),
+            "Weather"     : CGRect( x:1841,     y:100, width:1048, height:800 ),
         ]
     }(),
     1512 : {
