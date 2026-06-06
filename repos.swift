@@ -1,273 +1,353 @@
-#!/usr/bin/env DYLD_FRAMEWORK_PATH=/System/Library/Frameworks /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swift
-
-// NOTE - See https://github.com/apple/swift/issues/68785 for an
-// explanation of the tortured shebang line. Should be fixed in a
-// future swift version.
-//
-// It's also possible to compile this with swiftc and invoke the
-// resulting binary, which will run significantly faster.
+#!/usr/bin/env swift
+// This can be run as a script, but using a version compiled with
+// swiftc yields significantly better performance.
 
 import AppKit
 
-let screenSize = NSScreen.main!.frame.size
+private let applicationsOfInterest = Set([
+  "1Password",
+  "Calendar",
+  "ChatGPT",
+  "Chromium",
+  "Codex",
+  "Discord",
+  "Firefox",
+  "Google Chrome",
+  "Google Chrome Canary",
+  "kitty",
+  "Mail",
+  "Mailplane",
+  "Messages",
+  "Safari",
+  "Slack",
+  "Things",
+  "Weather",
+  "Xcode",
+])
 
-let procsOfInterest = [
-    "1Password",
-    "Calendar",
-    "ChatGPT",
-    "Chromium",
-    "Codex",
-    "Discord",
-    "Firefox",
-    "Google Chrome Canary",
-    "Google Chrome",
-    "kitty",
-    "Mail",
-    "Mailplane",
-    "Messages",
-    "Safari",
-    "Slack",
-    "Things",
-    "Xcode",
-    "Weather",
-];
+private let menuBarHeight: CGFloat = 33
+private let dockHeight: CGFloat = 75
 
-let MENU_BAR_HEIGHT = 33
-let DOCK_HEIGHT = 75
+private struct Display {
+  let width: CGFloat
+  let height: CGFloat
 
-func center_horizontally( _ dw:Int, _ ww:Int ) -> Int {
-    return ( dw - ww ) / 2
+  var maximumWindowHeight: CGFloat {
+    height - menuBarHeight - dockHeight
+  }
+
+  func centered(width windowWidth: CGFloat, height windowHeight: CGFloat) -> CGRect {
+    CGRect(
+      x: (width - windowWidth) / 2,
+      y: menuBarHeight + (maximumWindowHeight - windowHeight) / 2,
+      width: windowWidth,
+      height: windowHeight
+    )
+  }
 }
 
-func maxheight( _ dh:Int ) -> Int {
-    return dh - MENU_BAR_HEIGHT - DOCK_HEIGHT
+private struct ScreenConfiguration {
+  let defaultFrame: CGRect
+  let framesByApplication: [String: CGRect]
+
+  func frame(for applicationName: String) -> CGRect {
+    framesByApplication[applicationName] ?? defaultFrame
+  }
 }
 
-func center_vertically( _ dh:Int, _ wh:Int ) -> Int {
-    let effective_display_height = maxheight( dh )
-    let y_offset_from_menu = ( effective_display_height - wh ) / 2
-    return MENU_BAR_HEIGHT + y_offset_from_menu
+private let configurationByScreenWidth: [CGFloat: ScreenConfiguration] = [
+  2560: {
+    let display = Display(width: 2560, height: 1440)
+
+    return ScreenConfiguration(
+      defaultFrame: display.centered(width: 1600, height: 1200),
+      framesByApplication: [
+        "Things": display.centered(width: 768, height: 512),
+        "Messages": display.centered(width: 1024, height: 768),
+        "Slack": CGRect(
+          x: 0,
+          y: menuBarHeight,
+          width: 834,
+          height: display.maximumWindowHeight
+        ),
+        "kitty": CGRect(
+          x: 694,
+          y: menuBarHeight,
+          width: 1202,
+          height: 1341
+        ),
+        "Weather": CGRect(x: 1841, y: 100, width: 1048, height: 800),
+      ]
+    )
+  }(),
+  1512: {
+    let display = Display(width: 1512, height: 982)
+
+    return ScreenConfiguration(
+      defaultFrame: display.centered(
+        width: display.width,
+        height: display.maximumWindowHeight
+      ),
+      framesByApplication: [
+        "Things": display.centered(width: 768, height: 512),
+        "Slack": CGRect(
+          x: 0,
+          y: menuBarHeight,
+          width: 834,
+          height: display.maximumWindowHeight
+        ),
+        "Messages": display.centered(width: 768, height: 512),
+        "kitty": display.centered(
+          width: 900,
+          height: display.maximumWindowHeight
+        ),
+      ]
+    )
+  }(),
+]
+
+private enum ReposError: LocalizedError {
+  case accessibilityPermissionRequired
+  case noMainScreen
+  case unsupportedScreenWidth(CGFloat)
+
+  var errorDescription: String? {
+    switch self {
+    case .accessibilityPermissionRequired:
+      return """
+        Accessibility permission is required. Enable this utility in \
+        System Settings > Privacy & Security > Accessibility.
+        """
+    case .noMainScreen:
+      return "No main screen is available."
+    case .unsupportedScreenWidth(let width):
+      return "No configuration exists for screen width \(Int(width))."
+    }
+  }
 }
 
-func centered( _ dw:Int, _ dh:Int, _ ww:Int, _ wh:Int ) -> CGRect {
-    let wx = center_horizontally( dw, ww )
-    let wy = center_vertically( dh, wh )
-    return CGRect( x:wx, y:wy, width:ww, height:wh )
+private struct AccessibilityWindow {
+  let element: AXUIElement
+
+  var canMoveAndResize: Bool {
+    isSettable(kAXPositionAttribute) && isSettable(kAXSizeAttribute)
+  }
+
+  var frame: CGRect? {
+    guard
+      let position = pointValue(for: kAXPositionAttribute),
+      let size = sizeValue(for: kAXSizeAttribute)
+    else {
+      return nil
+    }
+
+    return CGRect(origin: position, size: size)
+  }
+
+  var title: String? {
+    var value: CFTypeRef?
+    guard
+      AXUIElementCopyAttributeValue(
+        element,
+        kAXTitleAttribute as CFString,
+        &value
+      ) == .success
+    else {
+      return nil
+    }
+
+    return value as? String
+  }
+
+  @discardableResult
+  func setFrame(_ frame: CGRect) -> Bool {
+    var position = frame.origin
+    var size = frame.size
+
+    guard
+      let positionValue = AXValueCreate(.cgPoint, &position),
+      let sizeValue = AXValueCreate(.cgSize, &size)
+    else {
+      return false
+    }
+
+    let positionResult = AXUIElementSetAttributeValue(
+      element,
+      kAXPositionAttribute as CFString,
+      positionValue
+    )
+    let sizeResult = AXUIElementSetAttributeValue(
+      element,
+      kAXSizeAttribute as CFString,
+      sizeValue
+    )
+
+    return positionResult == .success && sizeResult == .success
+  }
+
+  private func isSettable(_ attribute: String) -> Bool {
+    var isSettable = DarwinBoolean(false)
+    let result = AXUIElementIsAttributeSettable(
+      element,
+      attribute as CFString,
+      &isSettable
+    )
+    return result == .success && isSettable.boolValue
+  }
+
+  private func axValue(for attribute: String) -> AXValue? {
+    var copiedValue: CFTypeRef?
+    guard
+      AXUIElementCopyAttributeValue(
+        element,
+        attribute as CFString,
+        &copiedValue
+      ) == .success,
+      let copiedValue,
+      CFGetTypeID(copiedValue) == AXValueGetTypeID()
+    else {
+      return nil
+    }
+
+    return (copiedValue as! AXValue)
+  }
+
+  private func pointValue(for attribute: String) -> CGPoint? {
+    guard let value = axValue(for: attribute) else {
+      return nil
+    }
+
+    var point = CGPoint.zero
+    return AXValueGetValue(value, .cgPoint, &point) ? point : nil
+  }
+
+  private func sizeValue(for attribute: String) -> CGSize? {
+    guard let value = axValue(for: attribute) else {
+      return nil
+    }
+
+    var size = CGSize.zero
+    return AXValueGetValue(value, .cgSize, &size) ? size : nil
+  }
 }
 
-var configurationForWidth:[CGFloat:[String:CGRect]] = [
-    2560 : {
-        let dw = 2560, dh = 1440
-        return [
-            "standard"    : centered( dw, dh, 1600, 1200 ),
-            "Things"      : centered( dw, dh,  768,  512 ),
-            "Messages"    : centered( dw, dh, 1024,  768 ),
-            "Slack"       : CGRect( x:0,        y:MENU_BAR_HEIGHT, width:834,  height:maxheight( dh ) ),
-            "kitty"       : CGRect( x:694,      y:MENU_BAR_HEIGHT, width:1202, height:1341 ),
-            "Weather"     : CGRect( x:1841,     y:100, width:1048, height:800 ),
-        ]
-    }(),
-    1512 : {
-        let dw = 1512, dh = 982
-        return [
-            "standard"    : centered( dw, dh, dw, maxheight(dh) ),
-            "Things"      : centered( dw, dh,  768,  512 ),
-            "Slack"       : CGRect( x:0,        y:MENU_BAR_HEIGHT, width:834,  height:maxheight( dh ) ),
-            "Messages"    : centered( dw, dh,  768, 512 ),
-            "kitty"       : centered( dw, dh, 900, maxheight(dh)),
-        ]
-    }(),
-];
+private struct AccessibilityApplication {
+  private static let maximumWindowCount = 20
 
-// The AXUIElement APIs are the assistive / accessibility APIs that
-// actually let you do stuff like move windows around on the screen.
-//
-// As of macOS 10.12 SDK they've properly annotated them for ARC so we
-// don't have to manage the refcount ourselves anymore.
-//
-// They're still pretty unwieldy C APIs, so keeping the wrappers to do
-// all the type coercion etc.
+  let processIdentifier: pid_t
 
-class RAXWrapper {
-    let handle:AXUIElement
+  var windows: [AccessibilityWindow] {
+    let application = AXUIElementCreateApplication(processIdentifier)
+    var values: CFArray?
+    let result = AXUIElementCopyAttributeValues(
+      application,
+      kAXWindowsAttribute as CFString,
+      0,
+      Self.maximumWindowCount,
+      &values
+    )
 
-    init( handle:AXUIElement ) {
-        self.handle = handle
+    guard result == .success, let elements = values as? [AXUIElement] else {
+      return []
     }
 
-    var attributeNames:[String] {
-        var out:CFArray? = nil
-        let axerr = AXUIElementCopyAttributeNames(
-            handle,
-            &out
-        )
-        guard .success == axerr && nil != out else {
-            return [String]()
-        }
-        let names = out as NSArray? as! [String]
-        return names
-    }
+    return
+      elements
+      .map(AccessibilityWindow.init)
+      .filter(\.canMoveAndResize)
+  }
 }
 
-class RAXWindow: RAXWrapper {
-    init( _ handle:AXUIElement ) {
-        super.init( handle: handle )
+private struct Repos {
+  private let screenSize: CGSize
+
+  init() throws {
+    guard let screenSize = NSScreen.main?.frame.size else {
+      throw ReposError.noMainScreen
+    }
+    self.screenSize = screenSize
+  }
+
+  func run(arguments: [String]) throws {
+    guard AXIsProcessTrusted() else {
+      throw ReposError.accessibilityPermissionRequired
     }
 
-    var canChange:Bool {
-        return self.canMove && self.canResize
+    if arguments.contains("-q") {
+      query()
+    } else {
+      try positionWindows()
+      runEmacsClient()
+    }
+  }
+
+  private var runningApplications: [(name: String, application: NSRunningApplication)] {
+    NSWorkspace.shared.runningApplications.compactMap { application in
+      guard
+        let name = application.localizedName,
+        applicationsOfInterest.contains(name)
+      else {
+        return nil
+      }
+      return (name, application)
+    }
+  }
+
+  private func query() {
+    var currentFrames: [(name: String, frame: CGRect)] = []
+
+    for (name, application) in runningApplications {
+      let accessibilityApplication = AccessibilityApplication(
+        processIdentifier: application.processIdentifier
+      )
+      if let frame = accessibilityApplication.windows.first?.frame {
+        currentFrames.append((name, frame))
+      }
     }
 
-    var canMove:Bool {
-        return getSettable( kAXPositionAttribute )
+    let frameDescriptions =
+      currentFrames
+      .sorted { $0.name < $1.name }
+      .map { "\"\($0.name)\": \($0.frame)" }
+      .joined(separator: ", ")
+
+    print("[\(screenSize.width): [\(frameDescriptions)]]")
+  }
+
+  private func positionWindows() throws {
+    guard let configuration = configurationByScreenWidth[screenSize.width] else {
+      throw ReposError.unsupportedScreenWidth(screenSize.width)
     }
 
-    var canResize:Bool {
-        return getSettable( kAXSizeAttribute )
+    for (name, application) in runningApplications {
+      let frame = configuration.frame(for: name)
+      let accessibilityApplication = AccessibilityApplication(
+        processIdentifier: application.processIdentifier
+      )
+
+      for window in accessibilityApplication.windows where !window.setFrame(frame) {
+        let description = window.title.map { " \"\($0)\"" } ?? ""
+        fputs("Could not position \(name)\(description).\n", stderr)
+      }
     }
+  }
 
-    func getSettable( _ attr:String ) -> Bool {
-        var settable:DarwinBoolean = false
-        AXUIElementIsAttributeSettable( self.handle, attr as NSString, &settable )
-        return settable.boolValue
+  private func runEmacsClient() {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
+    process.arguments = ["emacsclient", "-e", "(rdj-smartsize-frame)"]
+
+    do {
+      try process.run()
+    } catch {
+      fputs("Could not run emacsclient: \(error.localizedDescription)\n", stderr)
     }
-
-    var position:CGPoint {
-        get {
-            var out:AnyObject? = nil
-            let axerr = AXUIElementCopyAttributeValue( handle, kAXPositionAttribute as NSString, &out )
-            guard .success == axerr && nil != out else {
-                return CGPoint()
-            }
-            let value = out as! AXValue
-
-            var pt = CGPoint()
-            AXValueGetValue( value, AXValueType.cgPoint, &pt )
-            return pt
-        }
-        set {
-            var pt = newValue
-            let value:AXValue = AXValueCreate( AXValueType.cgPoint, &pt )!
-            AXUIElementSetAttributeValue( handle, kAXPositionAttribute as NSString, value )
-        }
-    }
-
-    var size:CGSize {
-        get {
-            var out:AnyObject? = nil
-            let axerr = AXUIElementCopyAttributeValue( handle, kAXSizeAttribute as NSString, &out )
-            guard .success == axerr && nil != out else {
-                return CGSize()
-            }
-            let value = out as! AXValue
-
-            var size = CGSize()
-            AXValueGetValue( value, AXValueType.cgSize, &size )
-            return size
-        }
-        set {
-            var size = newValue
-            let value:AXValue = AXValueCreate( AXValueType.cgSize, &size )!
-            AXUIElementSetAttributeValue( handle, kAXSizeAttribute as NSString, value )
-        }
-    }
-
-    var title:String {
-        var out:AnyObject? = nil
-        let axerr = AXUIElementCopyAttributeValue( handle, kAXTitleAttribute as NSString, &out )
-        guard .success == axerr && nil != out else {
-            return ""
-        }
-        return out as! String
-    }
+  }
 }
 
-class RAXProcess: RAXWrapper {
-    let maxWindows = 20
-    let pid:Int
-
-    init( _ pid:Int ) {
-        self.pid = pid
-        super.init( handle: AXUIElementCreateApplication( pid_t( self.pid ) ) )
-    }
-
-    lazy var windows:[RAXWindow] = {
-        var out:CFArray? = nil
-        var axerr = AXUIElementCopyAttributeValues(
-            self.handle,
-            kAXWindowsAttribute as NSString,
-            0,
-            self.maxWindows,
-            &out
-        )
-        guard .success == axerr && nil != out else {
-            return [RAXWindow]()
-        }
-
-        let handles = out as NSArray? as! [AXUIElement]
-        return handles.map{ RAXWindow( $0 ) }.filter{ $0.canChange }
-    }()
+do {
+  try Repos().run(arguments: Array(CommandLine.arguments.dropFirst()))
+} catch {
+  fputs("repos: \(error.localizedDescription)\n", stderr)
+  exit(EXIT_FAILURE)
 }
-
-class Repos {
-
-    func apps() -> [ NSRunningApplication ] {
-        let apps = NSWorkspace.shared.runningApplications
-        return apps.filter { procsOfInterest.contains(($0.localizedName!) ) }
-    }
-
-    func query() {
-        var qconf = [String:CGRect]()
-        for app in apps() {
-            let proc = RAXProcess( Int(app.processIdentifier) )
-            if proc.windows.count > 0 {
-                let w = proc.windows[0]
-                qconf[app.localizedName!] = CGRect(
-                        x:w.position.x, y:w.position.y,
-                        width:w.size.width, height:w.size.height
-                                                )
-            }
-        }
-
-        var conf = [CGFloat:[String:CGRect]]()
-        conf[screenSize.width] = qconf
-        print( conf )
-    }
-
-    func doPositioning() {
-        guard let conf = configurationForWidth[screenSize.width] else {
-            return
-        }
-        for app in apps() {
-            let rect = conf[app.localizedName!] ?? conf["standard"]!
-            let proc = RAXProcess( Int(app.processIdentifier) )
-            for w in proc.windows {
-                w.position = rect.origin
-                w.size = rect.size
-            }
-        }
-    }
-
-    func fixEmacs() {
-        let task = Process()
-        task.launchPath = "/usr/local/bin/emacsclient"
-        task.arguments = [
-            "-e",
-            //"(rdj-smartsize-frame-for \(Int(screenSize.width)) \(Int(screenSize.height)))"
-            "(rdj-smartsize-frame)"
-        ]
-        task.launch()
-    }
-
-    func main( _ argv:[String] ) {
-        if argv.contains("-q" ) {
-            query()
-        }
-        else {
-            doPositioning()
-            fixEmacs()
-        }
-    }
-}
-
-Repos().main( CommandLine.arguments )
