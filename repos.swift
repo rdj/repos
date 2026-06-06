@@ -14,9 +14,11 @@ let screenSize = NSScreen.main!.frame.size
 let procsOfInterest = [
     "1Password",
     "Calendar",
+    "ChatGPT",
     "Chromium",
+    "Codex",
+    "Discord",
     "Firefox",
-    "GitX",
     "Google Chrome Canary",
     "Google Chrome",
     "kitty",
@@ -25,14 +27,12 @@ let procsOfInterest = [
     "Messages",
     "Safari",
     "Slack",
-    "Terminal",
     "Things",
     "Xcode",
-    "iTerm2",
 ];
 
-let MENU_BAR_HEIGHT = 22
-let DOCK_HEIGHT = 64
+let MENU_BAR_HEIGHT = 33
+let DOCK_HEIGHT = 75
 
 func center_horizontally( _ dw:Int, _ ww:Int ) -> Int {
     return ( dw - ww ) / 2
@@ -61,50 +61,18 @@ var configurationForWidth:[CGFloat:[String:CGRect]] = [
             "standard"    : centered( dw, dh, 1600, 1200 ),
             "Things"      : centered( dw, dh,  768,  512 ),
             "Slack"       : CGRect( x:0,        y:MENU_BAR_HEIGHT, width:834,  height:maxheight( dh ) ),
-            "iTerm2"      : CGRect( x:dw - 554, y:693,             width:554,  height:388 ),
             "Messages"    : CGRect( x:996,      y:440,             width:768,  height:512 ),
-            "Terminal"    : CGRect( x:694,      y:MENU_BAR_HEIGHT, width:1202, height:1341 ),
             "kitty"       : CGRect( x:694,      y:MENU_BAR_HEIGHT, width:1202, height:1341 ),
         ]
     }(),
-    1800 : {
-        let dw = 1800, dh = 1169
+    1512 : {
+        let dw = 1512, dh = 982
         return [
-            "standard"    : centered( dw, dh, 1600, 1200 ),
+            "standard"    : centered( dw, dh, dw, maxheight(dh) ),
             "Things"      : centered( dw, dh,  768,  512 ),
             "Slack"       : CGRect( x:0,        y:MENU_BAR_HEIGHT, width:834,  height:maxheight( dh ) ),
-            "iTerm2"      : CGRect( x:dw - 554, y:693,             width:554,  height:388 ),
-            "Messages"    : CGRect( x:996,      y:440,             width:768,  height:512 ),
-            "Terminal"    : centered( dw, dh, 1202, 1341 ),
-            "kitty"       : centered( dw, dh, 1202, 1341 ),
-        ]
-    }(),
-    1792 : {
-        let dw = 1792, dh = 1120
-        return [
-            "standard"    : centered( dw, dh, 1600, 1200 ),
-            "Things"      : centered( dw, dh,  768,  512 ),
-            "Slack"       : CGRect( x:0,        y:MENU_BAR_HEIGHT, width:834,  height:maxheight( dh ) ),
-            "iTerm2"      : CGRect( x:dw - 554, y:693,             width:554,  height:388 ),
-            "Messages"    : CGRect( x:996,      y:440,             width:768,  height:512 ),
-            "Terminal"    : centered( dw, dh, 1202, 1341 ),
-            "kitty"       : centered( dw, dh, 1202, 1341 ),
-        ]
-    }(),
-    1680 : {
-        let dw = 1680, dh = 1050
-        return [
-            "standard"    : CGRect( x:200, y:MENU_BAR_HEIGHT, width:1280, height:maxheight(dh) ),
-            "Slack"     : CGRect( x:0,   y:MENU_BAR_HEIGHT, width:834,  height:maxheight(dh) ),
-            "Terminal"  : CGRect( x:center_horizontally( dw, 1282 ), y:MENU_BAR_HEIGHT, width:1282, height:952 ),
-            "kitty"     : CGRect( x:center_horizontally( dw, 1282 ), y:MENU_BAR_HEIGHT, width:1282, height:952 ),
-        ]
-    }(),
-    1440 : {
-        let dw = 1440, dh = 900
-        return [
-            "standard"    : CGRect( x:center_horizontally( dw, 1280 ), y:MENU_BAR_HEIGHT, width:1280, height:maxheight(dh) ),
-            "Slack"     : CGRect( x:0,   y:MENU_BAR_HEIGHT, width:834,  height:maxheight(dh) ),
+            "Messages"    : centered( dw, dh,  768, 512 ),
+            "kitty"       : centered( dw, dh, 900, maxheight(dh)),
         ]
     }(),
 ];
