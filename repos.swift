@@ -57,50 +57,29 @@ private struct ScreenConfiguration {
 
 private let configurationByScreenWidth: [CGFloat: ScreenConfiguration] = [
   2560: {
-    let display = Display(width: 2560, height: 1440)
+    let d = Display(width: 2560, height: 1440)
 
     return ScreenConfiguration(
-      defaultFrame: display.centered(width: 1600, height: 1200),
+      defaultFrame: d.centered(width: 1600, height: 1200),
       framesByApplication: [
-        "Things": display.centered(width: 768, height: 512),
-        "Messages": display.centered(width: 1024, height: 768),
-        "Slack": CGRect(
-          x: 0,
-          y: menuBarHeight,
-          width: 834,
-          height: display.maximumWindowHeight
-        ),
-        "kitty": CGRect(
-          x: 694,
-          y: menuBarHeight,
-          width: 1202,
-          height: 1341
-        ),
+        "Messages": d.centered(width: 1024, height: 768),
+        "Slack": CGRect(x: 0, y: menuBarHeight, width: 834, height: d.maximumWindowHeight),
+        "Things": d.centered(width: 768, height: 512),
         "Weather": CGRect(x: 1841, y: 100, width: 1048, height: 800),
+        "kitty": CGRect(x: 694, y: menuBarHeight, width: 1202, height: 1341),
       ]
     )
   }(),
   1512: {
-    let display = Display(width: 1512, height: 982)
+    let d = Display(width: 1512, height: 982)
 
     return ScreenConfiguration(
-      defaultFrame: display.centered(
-        width: display.width,
-        height: display.maximumWindowHeight
-      ),
+      defaultFrame: d.centered(width: d.width, height: d.maximumWindowHeight),
       framesByApplication: [
-        "Things": display.centered(width: 768, height: 512),
-        "Slack": CGRect(
-          x: 0,
-          y: menuBarHeight,
-          width: 834,
-          height: display.maximumWindowHeight
-        ),
-        "Messages": display.centered(width: 768, height: 512),
-        "kitty": display.centered(
-          width: 900,
-          height: display.maximumWindowHeight
-        ),
+        "Messages": d.centered(width: 768, height: 512),
+        "Slack": CGRect(x: 0, y: menuBarHeight, width: 834, height: d.maximumWindowHeight),
+        "Things": d.centered(width: 768, height: 512),
+        "kitty": d.centered(width: 900, height: d.maximumWindowHeight),
       ]
     )
   }(),
